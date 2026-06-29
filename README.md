@@ -23,4 +23,6 @@ The expression data of the pseudogenes and protein-coding genes in human and mac
 
 ## For more information
 
+The paper is now available: https://www.biorxiv.org/content/10.1101/2025.09.02.673826v1.
+
 If you have additional questions, please contact [Yunzhe Jiang](mailto:yunzhe.jiang@yale.edu) and [Yucheng T. Yang](mailto:yangyc2016@gmail.com).

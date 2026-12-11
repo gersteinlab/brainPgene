@@ -1,4 +1,4 @@
-# Stratify tissue-level Gini (Fig 2A style) by pseudogene class and detection rate.
+# Stratify tissue-level Gini (Fig 2A style) by pseudogene class.
 # Run from the study data directory.
 
 suppressPackageStartupMessages({
@@ -68,15 +68,6 @@ plot_df <- data.frame(
   ) %>%
   dplyr::select(row, gini, Type)
 
-Mat <- cbind(pgene_fpkm_brainspan, pgene_fpkm_entex)
-det_rate <- apply(Mat[plot_df$row, , drop = FALSE], 1, function(x) sum(x > 0.5) / length(x))
-plot_df$det_rate <- as.numeric(det_rate[plot_df$row])
-plot_df <- plot_df %>%
-  mutate(
-    det_tert = dplyr::ntile(det_rate, 3),
-    det_tert = factor(det_tert, levels = 1:3, labels = c("Low det. (tertile 1)", "Medium (T2)", "High det. (T3)"))
-  )
-
 out_dir <- "brain_vs._non-brain/tissue_specificity"
 dir.create(out_dir, showWarnings = FALSE, recursive = TRUE)
 
@@ -102,19 +93,6 @@ p_type_fill <- ggplot(plot_df, aes(x = gini, fill = Type)) +
   theme(legend.position = "none")
 
 ggsave(file.path(out_dir, "gini_pseudogene_by_class_faceted.pdf"), p_type_fill, width = 6, height = 8)
-
-p_det <- ggplot(plot_df, aes(x = gini, color = det_tert)) +
-  geom_density(linewidth = 0.8) +
-  scale_x_continuous(limits = c(0, 1)) +
-  labs(
-    x = "Gini coefficient",
-    y = "Density",
-    title = "By sample detection rate (FPKM \u2265 0.5), tertiles",
-    color = "Detection"
-  ) +
-  theme_bw(base_size = 12)
-
-ggsave(file.path(out_dir, "gini_pseudogene_by_detection_tertile.pdf"), p_det, width = 7.5, height = 4.5)
 
 summ <- plot_df %>%
   group_by(Type) %>%

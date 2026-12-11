@@ -100,32 +100,7 @@ calc_dataset_metrics <- function(dataset, pgene_expr_path, parent_expr_path, rse
   rownames(pg) <- paste(pairs$Pgene, pairs$ParentGene, sep = "|")
   rownames(pa) <- rownames(pg)
 
-  pair_sets <- list(
-    all_parent_mapped_pairs = rep(TRUE, nrow(pg)),
-    parent_detected_in_at_least_one_third_samples = rowMeans(pa > fpkm_threshold, na.rm = TRUE) >= 1 / 3,
-    pgene_detected_in_at_least_one_third_samples = rowMeans(pg > fpkm_threshold, na.rm = TRUE) >= 1 / 3,
-    either_detected_in_at_least_one_third_samples = rowMeans((pg > fpkm_threshold) | (pa > fpkm_threshold), na.rm = TRUE) >= 1 / 3,
-    both_detected_in_at_least_one_third_samples = rowMeans((pg > fpkm_threshold) & (pa > fpkm_threshold), na.rm = TRUE) >= 1 / 3
-  )
-
   ratio <- log2((pg + pseudocount) / (pa + pseudocount))
-  metrics <- lapply(names(pair_sets), function(set_name) {
-    keep <- pair_sets[[set_name]]
-    data.frame(
-      dataset = dataset,
-      sample = samples,
-      pair_set = set_name,
-      n_pairs = sum(keep),
-      median_log2_pseudogene_parent_ratio = apply(ratio[keep, , drop = FALSE], 2, median, na.rm = TRUE),
-      mean_log2_pseudogene_parent_ratio = colMeans(ratio[keep, , drop = FALSE], na.rm = TRUE),
-      median_log2_pseudogene_expression = apply(log2(pg[keep, , drop = FALSE] + pseudocount), 2, median, na.rm = TRUE),
-      median_log2_parent_expression = apply(log2(pa[keep, , drop = FALSE] + pseudocount), 2, median, na.rm = TRUE),
-      pgene_detected_pair_rate = colMeans(pg[keep, , drop = FALSE] > fpkm_threshold, na.rm = TRUE),
-      parent_detected_pair_rate = colMeans(pa[keep, , drop = FALSE] > fpkm_threshold, na.rm = TRUE)
-    )
-  })
-  metrics <- do.call(rbind, metrics)
-
   dynamic_metrics <- do.call(rbind, lapply(samples, function(sample_id) {
     keep <- pg[, sample_id] > fpkm_threshold & pa[, sample_id] > parent_fpkm_threshold
     keep[is.na(keep)] <- FALSE
@@ -156,10 +131,9 @@ calc_dataset_metrics <- function(dataset, pgene_expr_path, parent_expr_path, rse
       parent_detected_pair_rate = mean(pa[keep, sample_id] > parent_fpkm_threshold, na.rm = TRUE)
     )
   }))
-  metrics <- rbind(metrics, dynamic_metrics)
 
   metrics <- merge(
-    metrics,
+    dynamic_metrics,
     rseqc[, c("sample", "intronic_fraction", "exonic_fraction",
               "intergenic_or_unassigned_fraction", "assigned_fraction",
               "data_type", "strandedness_call"), drop = FALSE],
@@ -167,15 +141,6 @@ calc_dataset_metrics <- function(dataset, pgene_expr_path, parent_expr_path, rse
     all.x = TRUE
   )
 
-  static_pair_summary <- data.frame(
-    dataset = dataset,
-    pair_set = names(pair_sets),
-    n_pairs = vapply(pair_sets, sum, numeric(1)),
-    fraction_of_all_parent_mapped_pairs = vapply(pair_sets, mean, numeric(1)),
-    n_pairs_min = vapply(pair_sets, sum, numeric(1)),
-    n_pairs_median = vapply(pair_sets, sum, numeric(1)),
-    n_pairs_max = vapply(pair_sets, sum, numeric(1))
-  )
   dynamic_pair_summary <- data.frame(
     dataset = dataset,
     pair_set = primary_pair_set,
@@ -188,7 +153,7 @@ calc_dataset_metrics <- function(dataset, pgene_expr_path, parent_expr_path, rse
 
   list(
     metrics = metrics,
-    pair_sets = rbind(static_pair_summary, dynamic_pair_summary),
+    pair_sets = dynamic_pair_summary,
     mapping_summary = mapping_summary
   )
 }
@@ -270,9 +235,7 @@ write.table(
   sep = "\t", quote = FALSE, row.names = FALSE
 )
 
-main <- sample_metrics[sample_metrics$pair_set == primary_pair_set, , drop = FALSE]
-sensitivity <- sample_metrics[sample_metrics$pair_set != primary_pair_set, , drop = FALSE]
-
+main <- sample_metrics
 cor_dataset <- do.call(rbind, lapply(split(main, main$dataset), function(df) {
   spearman_row(df, unique(df$dataset)[1], "median_log2_pseudogene_parent_ratio")
 }))
@@ -281,15 +244,9 @@ cor_capstone_library <- do.call(rbind, lapply(split(main[main$dataset == "Capsto
   spearman_row(df, paste0("Capstone_", unique(df$libraryPrep)[1]), "median_log2_pseudogene_parent_ratio")
 }))
 
-cor_sensitivity <- do.call(rbind, lapply(split(sensitivity, paste(sensitivity$dataset, sensitivity$pair_set, sep = "__")), function(df) {
-  spearman_row(df, paste(unique(df$dataset)[1], unique(df$pair_set)[1], sep = "__"),
-               "median_log2_pseudogene_parent_ratio")
-}))
-
 cor_results <- rbind(
   data.frame(analysis = "dataset_main", cor_dataset),
-  data.frame(analysis = "capstone_by_libraryPrep", cor_capstone_library),
-  data.frame(analysis = "dataset_sensitivity_pair_sets", cor_sensitivity)
+  data.frame(analysis = "capstone_by_libraryPrep", cor_capstone_library)
 )
 cor_results$FDR <- p.adjust(cor_results$p_value, method = "BH")
 

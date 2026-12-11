@@ -6,9 +6,6 @@ dir.create(out_dir, showWarnings = FALSE, recursive = TRUE)
 dir.create(fig_dir, showWarnings = FALSE, recursive = TRUE)
 
 fpkm_threshold <- 0.5
-min_sample_fraction <- 1 / 3
-pseudogene_parent_pseudocount <- 0.1
-
 read_tsv <- function(path) {
   read.delim(path, check.names = FALSE, comment.char = "", quote = "")
 }
@@ -36,62 +33,14 @@ prefer_file <- function(primary, fallback) {
 
 calc_pseudogene_detection <- function(dataset, pgene_expr_path) {
   expr <- read_expr(pgene_expr_path)
-  retained <- rowMeans(expr > fpkm_threshold, na.rm = TRUE) >= min_sample_fraction
-  expr_retained <- expr[retained, , drop = FALSE]
-
   data.frame(
     dataset = dataset,
     sample = colnames(expr),
     pseudogene_total = nrow(expr),
-    retained_pseudogene_total = nrow(expr_retained),
     pseudogene_detected_count_all = colSums(expr > fpkm_threshold, na.rm = TRUE),
     pseudogene_detected_rate_all = colSums(expr > fpkm_threshold, na.rm = TRUE) / nrow(expr),
-    pseudogene_detected_count = colSums(expr_retained > fpkm_threshold, na.rm = TRUE),
-    pseudogene_detected_rate = colSums(expr_retained > fpkm_threshold, na.rm = TRUE) / nrow(expr_retained),
     row.names = NULL
   )
-}
-
-calc_parent_ratio <- function(dataset, pgene_expr_path, pc_expr_path, parent_map_path) {
-  pgene <- read_expr(pgene_expr_path)
-  pc <- read_expr(pc_expr_path)
-  parent_map <- read_tsv(parent_map_path)
-  names(parent_map) <- sub("^\ufeff", "", names(parent_map))
-
-  required <- c("Pgene", "ParentGene")
-  if (!all(required %in% names(parent_map))) {
-    stop("Parent map must contain columns: Pgene and ParentGene")
-  }
-
-  samples <- intersect(colnames(pgene), colnames(pc))
-  parent_map <- parent_map[parent_map$Pgene %in% rownames(pgene) &
-                             parent_map$ParentGene %in% rownames(pc), , drop = FALSE]
-  parent_map <- parent_map[!duplicated(parent_map[, c("Pgene", "ParentGene")]), , drop = FALSE]
-
-  if (length(samples) == 0 || nrow(parent_map) == 0) {
-    return(data.frame(
-      dataset = dataset,
-      sample = character(),
-      parent_ratio_pairs = integer(),
-      median_log2_pseudogene_parent_ratio = numeric(),
-      mean_log2_pseudogene_parent_ratio = numeric()
-    ))
-  }
-
-  out <- lapply(samples, function(s) {
-    pg <- pgene[parent_map$Pgene, s]
-    pa <- pc[parent_map$ParentGene, s]
-    ratio <- log2((pg + pseudogene_parent_pseudocount) / (pa + pseudogene_parent_pseudocount))
-    ratio <- ratio[is.finite(ratio)]
-    data.frame(
-      dataset = dataset,
-      sample = s,
-      parent_ratio_pairs = length(ratio),
-      median_log2_pseudogene_parent_ratio = median(ratio, na.rm = TRUE),
-      mean_log2_pseudogene_parent_ratio = mean(ratio, na.rm = TRUE)
-    )
-  })
-  do.call(rbind, out)
 }
 
 add_dataset <- function(path, dataset) {
@@ -134,27 +83,6 @@ pgene_detection$quantifiable_pseudogene_total <- pgene_detection$pseudogene_tota
 pgene_detection$quantifiable_pseudogene_detected_count <- pgene_detection$pseudogene_detected_count_all
 pgene_detection$quantifiable_pseudogene_detected_rate <- pgene_detection$pseudogene_detected_rate_all
 
-parent_ratio <- rbind(
-  calc_parent_ratio(
-    "BrainSpan",
-    "quantification/BrainSpan/pgene_expression_BrainSpan.tsv",
-    "quantification/BrainSpan/pc_expression_BrainSpan.tsv",
-    "parent/pgene_parent_mapping_GRCh37.txt"
-  ),
-  calc_parent_ratio(
-    "Capstone",
-    "quantification/Capstone/pgene_expression_Capstone.tsv",
-    "quantification/Capstone/pc_expression_Capstone.tsv",
-    "parent/pgene_parent_mapping_GRCh37.txt"
-  ),
-  calc_parent_ratio(
-    "ENTEx",
-    "brain_vs._non-brain/data/pgene_expression_ENTEx.tsv",
-    "brain_vs._non-brain/data/pc_expression_ENTEx.tsv",
-    "parent/pgene_parent_mapping_GRCh37.txt"
-  )
-)
-
 capstone_meta <- read_csv_clean("metadata/Capstone/Capstone_RNAseq_meta.csv")
 capstone_meta$dataset <- "Capstone"
 capstone_meta$sample <- sub("\\.Aligned\\.sortedByCoord\\.out\\.bam$", "", capstone_meta$fileName)
@@ -187,16 +115,14 @@ metadata <- metadata[, common_meta_cols]
 
 merged <- merge(samtools, rseqc, by = c("dataset", "sample"), all = TRUE)
 merged <- merge(merged, pgene_detection, by = c("dataset", "sample"), all = TRUE)
-merged <- merge(merged, parent_ratio, by = c("dataset", "sample"), all = TRUE)
 merged <- merge(merged, metadata, by = c("dataset", "sample"), all.x = TRUE)
 
 numeric_cols <- c(
   "mapping_rate", "properly_paired_rate", "duplicate_rate", "MQ0_rate",
   "chrM_rate", "exonic_fraction", "intronic_fraction",
   "intergenic_or_unassigned_fraction", "assigned_fraction",
-  "failed_fraction", "RIN", "PMI", "pseudogene_detected_rate",
-  "pseudogene_detected_rate_all", "quantifiable_pseudogene_detected_rate",
-  "median_log2_pseudogene_parent_ratio"
+  "failed_fraction", "RIN", "PMI",
+  "pseudogene_detected_rate_all", "quantifiable_pseudogene_detected_rate"
 )
 for (col in intersect(numeric_cols, names(merged))) {
   merged[[col]] <- suppressWarnings(as.numeric(merged[[col]]))
@@ -205,12 +131,6 @@ for (col in intersect(numeric_cols, names(merged))) {
 write.table(
   pgene_detection,
   file.path(out_dir, "pseudogene_detection_per_sample.tsv"),
-  sep = "\t", quote = FALSE, row.names = FALSE
-)
-
-write.table(
-  parent_ratio,
-  file.path(out_dir, "pseudogene_parent_ratio_per_sample.tsv"),
   sep = "\t", quote = FALSE, row.names = FALSE
 )
 
@@ -274,7 +194,6 @@ tests <- list(
   c("MQ0_rate", "quantifiable_pseudogene_detected_rate"),
   c("chrM_rate", "quantifiable_pseudogene_detected_rate"),
   c("intronic_fraction", "quantifiable_pseudogene_detected_rate"),
-  c("intronic_fraction", "median_log2_pseudogene_parent_ratio"),
   c("assigned_fraction", "quantifiable_pseudogene_detected_rate"),
   c("failed_fraction", "quantifiable_pseudogene_detected_rate")
 )
@@ -297,7 +216,7 @@ write.table(
 
 dataset_summary <- aggregate(
   cbind(mapping_rate, MQ0_rate, chrM_rate, intronic_fraction,
-        quantifiable_pseudogene_detected_rate, median_log2_pseudogene_parent_ratio) ~ dataset,
+        quantifiable_pseudogene_detected_rate) ~ dataset,
   data = matched,
   FUN = function(x) mean(x, na.rm = TRUE)
 )
@@ -335,7 +254,6 @@ plot_tests <- list(
   c("mapping_rate", "quantifiable_pseudogene_detected_rate"),
   c("RIN", "quantifiable_pseudogene_detected_rate"),
   c("intronic_fraction", "quantifiable_pseudogene_detected_rate"),
-  c("intronic_fraction", "median_log2_pseudogene_parent_ratio"),
   c("MQ0_rate", "quantifiable_pseudogene_detected_rate"),
   c("chrM_rate", "quantifiable_pseudogene_detected_rate")
 )

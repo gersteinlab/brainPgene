@@ -1,5 +1,4 @@
 suppressPackageStartupMessages({ library(dplyr) })
-setwd("/Users/yzjiang/Desktop/brain_pgene")
 
 hs_p <- read.table("quantification/BrainSpan/pgene_expression_BrainSpan.tsv",
                     header = TRUE, row.names = 1, sep = "\t", check.names = FALSE)

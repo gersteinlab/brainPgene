@@ -1,5 +1,4 @@
 rm(list = ls())
-setwd('/Users/yzjiang/Desktop/brain_pgene/')
 library(dplyr)
 ASD_tbl <- read.table('DEG_across_disorders/DEG/MAGMA/ASD.txt', sep = '\t', header = T) %>% mutate(disease = 'ASD')
 BD_tbl <- read.table('DEG_across_disorders/DEG/MAGMA/BD.txt', sep = '\t', header = T) %>% mutate(disease = 'BD')

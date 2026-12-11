@@ -6,8 +6,6 @@ suppressPackageStartupMessages({
   library(patchwork)
 })
 
-root <- "/Users/yzjiang/Desktop/brain_pgene"
-setwd(root)
 
 regions <- sort(c("DFC", "MFC", "OFC", "VFC", "M1C", "IPC", "S1C", "A1C",
                   "ITC", "STC", "V1C", "AMY", "HIP", "STR", "CBC", "MD"))

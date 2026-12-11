@@ -6,7 +6,6 @@ suppressPackageStartupMessages({
   library(circlize)
 })
 
-setwd("/Users/yzjiang/Desktop/brain_pgene")
 
 KEYWORDS <- "brain|neuron|axon|synaptic|synapse|learning|memory|microglia|astrocyte|oligodendrocyte|glia|glial|myelin"
 

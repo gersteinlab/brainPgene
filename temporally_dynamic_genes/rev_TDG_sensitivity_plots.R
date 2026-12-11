@@ -4,7 +4,6 @@
 suppressPackageStartupMessages({
   library(dplyr); library(tidyr); library(ggplot2); library(patchwork); library(ggsci)
 })
-setwd("/Users/yzjiang/Desktop/brain_pgene")
 
 IN_DIR  <- "temporal_dynamic_expression/parameter_sensitivity"
 OUT_DIR <- IN_DIR

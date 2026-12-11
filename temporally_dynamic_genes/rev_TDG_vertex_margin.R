@@ -22,7 +22,6 @@ suppressPackageStartupMessages({
   library(dplyr)
   library(maSigPro)
 })
-setwd("/Users/yzjiang/Desktop/brain_pgene")
 
 OUT_DIR <- "temporal_dynamic_expression/parameter_sensitivity"
 dir.create(OUT_DIR, showWarnings = FALSE, recursive = TRUE)

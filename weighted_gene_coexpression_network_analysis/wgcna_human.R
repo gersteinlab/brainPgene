@@ -2,7 +2,6 @@ library(dplyr)
 library(WGCNA)
 library(stringr)
 
-setwd('~/Desktop/brain_pgene/')
 pgene_expr <- read.table('quantification/BrainSpan/pgene_expression_BrainSpan.tsv', header = T, row.names = 1, sep = '\t')
 pc_expr <- read.table('quantification/BrainSpan/pc_expression_BrainSpan.tsv', header = T, row.names = 1, sep = '\t')
 pgene_expr <- pgene_expr[rowSums(pgene_expr > 0.5) >= 200,] # threshold 0.5

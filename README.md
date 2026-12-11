@@ -1,5 +1,7 @@
 # Comprehensive analysis of pseudogene expression in human and macaque brains compared to other tissues
 
+[![Graphical abstract showing the RNA-seq datasets, pseudogene quantification workflow, and analyses of tissue specificity, brain development, and psychiatric disorders](assets/graphical-abstract.png)](assets/graphical-abstract.pdf)
+
 ## Overview
 Pseudogenes are DNA sequences similar to protein-coding genes that contain disabling mutations rendering them unable to produce fully functional proteins. Traditionally, pseudogenes have been considered non-functional genomic elements that evolve under neutral selection, permitting the accumulation of deleterious mutations such as in-frame stop codons and frameshift insertions or deletions. 
 

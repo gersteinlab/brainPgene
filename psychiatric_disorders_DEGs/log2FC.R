@@ -1,40 +1,164 @@
-setwd('DEG_across_disorders/')
-ASD_p <- read.table('DEG/Capstone/pgene/raw/ASD_DE.txt', sep = '\t', header = T)
-BD_p <- read.table('DEG/Capstone/pgene/raw/BD_DE.txt', sep = '\t', header = T)
-SCZ_p <- read.table('DEG/Capstone/pgene/raw/SCZ_DE.txt', sep = '\t', header = T)
-ASD <- read.table('DEG/Capstone/pc/raw/ASD_DE.txt', sep = '\t', header = T)
-BD <- read.table('DEG/Capstone/pc/raw/BD_DE.txt', sep = '\t', header = T)
-SCZ <- read.table('DEG/Capstone/pc/raw/SCZ_DE.txt', sep = '\t', header = T)
+#!/usr/bin/env Rscript
 
-plot_log2FC_comparison <- function(data, padj_threshold = 0.05, log2FC_threshold = 0){
-  ASD <- data[1] %>% as.data.frame() %>% filter(padj < padj_threshold, abs(log2FoldChange) > log2FC_threshold) %>% dplyr::mutate(Group = 'Protein-coding Gene')
-  BD <- data[2] %>% as.data.frame() %>% filter(padj < padj_threshold, abs(log2FoldChange) > log2FC_threshold)  %>% dplyr::mutate(Group = 'Protein-coding Gene')
-  SCZ <- data[3] %>% as.data.frame() %>% filter(padj < padj_threshold, abs(log2FoldChange) > log2FC_threshold) %>% dplyr::mutate(Group = 'Protein-coding Gene')
-  ASD_p <-  data[4] %>% as.data.frame() %>% filter(padj < padj_threshold, abs(log2FoldChange) > log2FC_threshold)  %>% dplyr::mutate(Group = 'Pseudogene')
-  BD_p <- data[5] %>% as.data.frame() %>% filter(padj < padj_threshold, abs(log2FoldChange) > log2FC_threshold)  %>% dplyr::mutate(Group = 'Pseudogene')
-  SCZ_p <- data[6] %>% as.data.frame() %>% filter(padj < padj_threshold, abs(log2FoldChange) > log2FC_threshold)  %>% dplyr::mutate(Group = 'Pseudogene')
-  disorder <- rbind(ASD, BD, SCZ, ASD_p, BD_p, SCZ_p)
-  disorder$type <- str_to_title(disorder$type)
- 
-  disorder$type <- factor(disorder$type, levels = c('Upregulated', 'Downregulated'))
-  disorder$Group <- factor(disorder$Group, levels = c('Pseudogene', 'Protein-coding Gene'))
-#  tbl <- disorder %>% group_by(disease, type) %>% mutate(var = abs(log2FoldChange)) %>% rstatix::wilcox_test(var~Group) %>% rstatix::adjust_pvalue(method = 'fdr')
-#  write.table(tbl, './DEG/Capstone/wilcox_test.txt', quote = F, row.names = F, sep = '\t')
-  
-  p <- disorder %>% ggplot(aes(x = disease, y = abs(log2FoldChange), fill = Group)) + geom_violin(trim = F) + geom_boxplot(width = 0.3, position = position_dodge(width = 0.9)) + 
-    facet_grid(~type) + scale_y_log10() + xlab('Brain Disorder') + ylab(TeX('$\\left|\\log_{2}FoldChange\\right|$')) +
-    theme_bw(base_size = 12) + theme(legend.position="bottom") + theme(legend.title=element_blank(), axis.text = element_text(colour = 'black')) + 
-    scale_fill_manual(values = c('Pseudogene' = '#E64B35CC', 'Protein-coding Gene' = '#3C5488CC'), breaks = c('Pseudogene', 'Protein-coding Gene')) + 
-    scale_x_discrete(labels=c('ASD','BD','SCZ')) +
-    stat_compare_means(
-      aes(group = Group), 
-      label = "p.signif",  
-      method = "wilcox.test",   
-      comparisons = NULL,
-      hide.ns = TRUE
-    )
-  return(p)
+suppressPackageStartupMessages({
+  library(dplyr)
+  library(ggplot2)
+})
+
+base_dir <- if (dir.exists("DEG_across_disorders/DEG")) {
+  "DEG_across_disorders"
+} else if (dir.exists("DEG")) {
+  "."
+} else {
+  stop("Cannot locate the DEG directory. Run from the project root or DEG_across_disorders.")
 }
 
-log2FC <- plot_log2FC_comparison(data = list(ASD, BD, SCZ, ASD_p, BD_p, SCZ_p))
-ggsave('./DEG/Capstone/log2FC_comparison.pdf', log2FC, width = 10, height = 8)
+read_de <- function(gene_class, disease_short) {
+  subdir <- if (gene_class == "Pseudogene") "pgene" else "pc"
+  read.table(
+    file.path(
+      base_dir,
+      "DEG/Capstone",
+      subdir,
+      "raw",
+      paste0(disease_short, "_DE.txt")
+    ),
+    sep = "\t",
+    header = TRUE,
+    stringsAsFactors = FALSE,
+    check.names = FALSE
+  ) %>%
+    transmute(
+      gene,
+      disease_short,
+      gene_class,
+      log2FoldChange,
+      padj,
+      abs_log2FC = abs(log2FoldChange),
+      direction = case_when(
+        log2FoldChange > 0 ~ "Upregulated",
+        log2FoldChange < 0 ~ "Downregulated",
+        TRUE ~ NA_character_
+      )
+    )
+}
+
+# Figure 5A uses BH-adjusted P < 0.05 for both gene classes and does not apply
+# an effect-size cutoff. Direction is defined by the DESeq2 log2FC sign.
+fig5a_data <- bind_rows(
+  read_de("Pseudogene", "ASD"),
+  read_de("Pseudogene", "BD"),
+  read_de("Pseudogene", "SCZ"),
+  read_de("Protein-coding gene", "ASD"),
+  read_de("Protein-coding gene", "BD"),
+  read_de("Protein-coding gene", "SCZ")
+) %>%
+  filter(
+    is.finite(log2FoldChange),
+    !is.na(padj),
+    padj < 0.05,
+    abs_log2FC > 0,
+    !is.na(direction)
+  ) %>%
+  mutate(
+    disease_short = factor(disease_short, levels = c("ASD", "BD", "SCZ")),
+    direction = factor(direction, levels = c("Upregulated", "Downregulated")),
+    gene_class = factor(
+      gene_class,
+      levels = c("Pseudogene", "Protein-coding gene")
+    )
+  )
+
+split_5a <- split(
+  fig5a_data,
+  interaction(fig5a_data$disease_short, fig5a_data$direction, drop = TRUE)
+)
+
+fig5a_wilcoxon <- bind_rows(lapply(split_5a, function(d) {
+  wt <- wilcox.test(abs_log2FC ~ gene_class, data = d, exact = FALSE)
+  data.frame(
+    disease_short = as.character(d$disease_short[1]),
+    direction = as.character(d$direction[1]),
+    p_value = wt$p.value,
+    y_position = max(d$abs_log2FC) * 1.35,
+    stringsAsFactors = FALSE
+  )
+})) %>%
+  mutate(
+    p_adj_bh = p.adjust(p_value, method = "BH"),
+    p_signif = case_when(
+      p_adj_bh < 1e-4 ~ "****",
+      p_adj_bh < 1e-3 ~ "***",
+      p_adj_bh < 1e-2 ~ "**",
+      p_adj_bh < 0.05 ~ "*",
+      TRUE ~ "ns"
+    ),
+    disease_short = factor(disease_short, levels = c("ASD", "BD", "SCZ")),
+    direction = factor(direction, levels = c("Upregulated", "Downregulated"))
+  )
+
+class_fill_colors <- c(
+  "Pseudogene" = "#E64B3566",
+  "Protein-coding gene" = "#3C548866"
+)
+class_line_colors <- c(
+  "Pseudogene" = "#E64B35",
+  "Protein-coding gene" = "#3C5488"
+)
+
+log2FC <- ggplot(
+  fig5a_data,
+  aes(
+    x = disease_short,
+    y = abs_log2FC,
+    fill = gene_class,
+    color = gene_class
+  )
+) +
+  stat_boxplot(
+    geom = "errorbar",
+    width = 0.38,
+    linewidth = 0.7,
+    position = position_dodge(width = 0.9),
+    show.legend = FALSE
+  ) +
+  geom_boxplot(
+    width = 0.52,
+    outlier.shape = NA,
+    linewidth = 0.7,
+    position = position_dodge(width = 0.9)
+  ) +
+  geom_text(
+    data = fig5a_wilcoxon,
+    aes(x = disease_short, y = y_position, label = p_signif),
+    inherit.aes = FALSE,
+    size = 4.2
+  ) +
+  facet_grid(~direction) +
+  scale_y_log10(expand = expansion(mult = c(0.03, 0))) +
+  coord_cartesian(ylim = c(0.01, 100), expand = TRUE) +
+  scale_fill_manual(values = class_fill_colors, guide = "none") +
+  scale_color_manual(
+    values = class_line_colors,
+    guide = guide_legend(
+      override.aes = list(fill = unname(class_fill_colors))
+    )
+  ) +
+  labs(
+    x = "Brain disorder",
+    y = expression(group("|", log[2] * FoldChange, "|")),
+    color = NULL
+  ) +
+  theme_bw(base_size = 12) +
+  theme(
+    legend.position = "bottom",
+    axis.text = element_text(color = "black"),
+    strip.background = element_rect(fill = "white")
+  )
+
+ggsave(
+  file.path(base_dir, "DEG/Capstone/log2FC_comparison.pdf"),
+  log2FC,
+  width = 10,
+  height = 8
+)

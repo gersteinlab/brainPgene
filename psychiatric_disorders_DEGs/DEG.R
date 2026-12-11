@@ -44,7 +44,9 @@ DEG_pairwiseAnalysis <- function(meta, count, fpkm, case, pgene, fpkm_threshold 
   ddssva <- DESeq(ddssva, parallel = T)
   ddssva <- ddssva[which(mcols(ddssva)$betaConv),] # exclude genes that are not converge
   res <- results(ddssva, parallel = T, tidy = T) %>% na.omit()
-  # compute ratio of case to ctrl
+  # Compute the mean case/control FPKM ratio as a descriptive output only.
+  # Differential-expression direction is assigned below from the DESeq2
+  # log2 fold change, not from this ratio.
   case_samples <- meta.samples[meta.samples$diagnosis == gsub(' ', '', case), ] %>% rownames()
   ctrl_samples <- meta.samples[meta.samples$diagnosis == ctrl, ] %>% rownames()
   fpkm.samples.case <- fpkm.samples[ , colnames(fpkm.samples) %in% case_samples]
@@ -56,7 +58,11 @@ DEG_pairwiseAnalysis <- function(meta, count, fpkm, case, pgene, fpkm_threshold 
   DEG_res <- cbind(DEG_res, ratio)
   colnames(DEG_res) <- c('gene', 'log2FoldChange', 'pvalue', 'padj', 'ratio')
   DEG_res$disease <- replicate(nrow(DEG_res), case)
-  DEG_res$type <- ifelse(DEG_res$ratio > 1, 'upregulated', 'downregulated')
+  DEG_res$type <- ifelse(
+    DEG_res$log2FoldChange > 0,
+    'upregulated',
+    'downregulated'
+  )
   return(DEG_res)
 }
 

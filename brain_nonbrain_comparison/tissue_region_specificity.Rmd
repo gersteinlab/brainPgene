@@ -1,8 +1,15 @@
 
 ```{r setup, include=FALSE}
 knitr::opts_chunk$set(echo = TRUE)
-knitr::opts_knit$set(root.dir = "/Users/yzjiang/Desktop/brain_pgene")
-getwd()
+analysis_dir <- dirname(knitr::current_input(dir = TRUE))
+if (is.null(knitr::opts_knit$get("root.dir"))) {
+  knitr::opts_knit$set(root.dir = dirname(analysis_dir))
+}
+library(DESeq2)
+library(ggplot2)
+library(patchwork)
+library(forcats)
+library(ineq)
 ```
 
 # Data Pre-processing
@@ -22,14 +29,14 @@ pc_fpkm_brainspan <- read.table('brain_vs._non-brain/data/pc_expression_BrainSpa
 pc_fpkm_brainspan <- pc_fpkm_brainspan[, colnames(pc_fpkm_brainspan) %in% sample_filtered]
 pc_fpkm_entex <- read.table('brain_vs._non-brain/data/pc_expression_ENTEx.tsv', sep = '\t', header = T, row.names = 1)
 pc_fpkm_combined <- cbind(pc_fpkm_brainspan, pc_fpkm_entex)
-pc_index_by_fpkm <- apply(pc_fpkm_combined, 1, function(x) sum(x >= 2) / ncol(pc_fpkm_combined)) >= 1/3
+pc_index_by_fpkm <- apply(pc_fpkm_combined, 1, function(x) sum(x > 2) / ncol(pc_fpkm_combined)) >= 1/3
 pc_combined_transcribed <- rownames(pc_fpkm_combined[pc_index_by_fpkm,])
 ## pgene (fpkm)
 pgene_fpkm_brainspan <- read.table('brain_vs._non-brain/data/pgene_expression_BrainSpan.tsv', sep = '\t', header = T, row.names = 1) 
 pgene_fpkm_brainspan <- pgene_fpkm_brainspan[,colnames(pgene_fpkm_brainspan) %in% sample_filtered]
 pgene_fpkm_entex <- read.table('brain_vs._non-brain/data/pgene_expression_ENTEx.tsv', sep = '\t', header = T, row.names = 1)
 pgene_fpkm_combined <- cbind(pgene_fpkm_brainspan, pgene_fpkm_entex)
-pgene_index_by_fpkm <- apply(pgene_fpkm_combined, 1, function(x) sum(x >= 0.5) / ncol(pgene_fpkm_combined)) >= 1/3
+pgene_index_by_fpkm <- apply(pgene_fpkm_combined, 1, function(x) sum(x > 0.5) / ncol(pgene_fpkm_combined)) >= 1/3
 pgene_combined_transcribed <- rownames(pgene_fpkm_combined[pgene_index_by_fpkm,])
 ## protein-coding (count)
 pc_count_entex <- read.csv('brain_vs._non-brain/data/pc_count_ENTEx.tsv', sep = '\t', header = T, row.names = 1)
@@ -138,15 +145,43 @@ parent_gini <- tissueSpecGini(pc_fpkm_brainspan, pc_fpkm_entex,
 
 ### Visualization
 ```{r}
-data <- data.frame(gini = c(pgene_gini, parent_gini, pc_gini), 
-                   group = c(rep('Pseudogene', length(pgene_gini)), 
-                             rep('Parent gene', length(parent_gini)), rep('Protein-coding gene', length(pc_gini))))
-p <- ggplot(data, aes(x = gini, fill = group, color = group)) + geom_density(alpha = 0.8) + 
-  scale_fill_brewer(palette = 'Blues') +
-  scale_color_brewer(palette = 'Blues') + 
-  labs(x = 'Gini Coefficient', y = 'Density', title = 'Expression Inequality') +
-  xlim(c(0,1)) + theme_bw(base_size = 14) + theme(legend.title = element_blank())
-ggsave('brain_vs._non-brain/tissue_specificity/tissue_expression_inequality.pdf', p, height = 5, width = 6)
+tissue_gini <- function(a, b, bg) apply(cbind(a[rownames(a) %in% bg,,drop=FALSE], b[rownames(b) %in% bg,,drop=FALSE]), 1, ineq)
+region_gini <- function(a, bg, threshold) {
+ a <- a[rownames(a) %in% bg,,drop=FALSE]
+ a <- a[rowMeans(a >= threshold) >= 0.8,,drop=FALSE]
+ apply(a, 1, ineq)
+}
+bgs <- list('Protein-coding gene' = pc_combined_transcribed,
+ 'Parent gene' = intersect(pc_filtered_by_parent, pc_combined_transcribed),
+ 'Pseudogene' = intersect(pgene_filtered_by_parent, pgene_combined_transcribed))
+make_data <- function(region = FALSE) {
+ do.call(rbind, lapply(names(bgs), function(group) {
+ a <- if(group == 'Pseudogene') pgene_fpkm_brainspan else pc_fpkm_brainspan
+ b <- if(group == 'Pseudogene') pgene_fpkm_entex else pc_fpkm_entex
+ g <- if(region) region_gini(a, bgs[[group]], if(group == 'Pseudogene') 0.5 else 2) else tissue_gini(a,b,bgs[[group]])
+ data.frame(gene = names(g), gini = as.numeric(g), group = group)
+ }))
+}
+alpha_values <- c('Protein-coding gene' = 0.25, 'Parent gene' = 0.55, 'Pseudogene' = 0.90)
+plots <- list()
+for(panel in c('2A','2C')) {
+ dat <- make_data(panel == '2C')
+ stopifnot(all(is.finite(dat$gini)))
+ dat$group <- factor(dat$group, levels = names(alpha_values))
+ p <- ggplot(dat, aes(x = gini, group = group, alpha = group)) +
+ geom_density(fill = if(panel == '2A') '#3182BD' else '#DE2D26', colour = NA) +
+ scale_alpha_manual(values = alpha_values) +
+ labs(x = 'Gini Coefficient', y = 'Density', title = 'Expression Inequality') +
+ xlim(c(0,1)) + theme_bw(base_size = 14) + theme(legend.title = element_blank())
+ plots[[panel]] <- p
+ target_dir <- file.path('brain_vs._non-brain', if(panel=='2A') 'tissue_specificity' else 'region_specificity')
+ prefix <- if(panel=='2A') 'tissue' else 'region'
+ ggsave(file.path(target_dir,paste0(prefix,'_expression_inequality.pdf')),p,width=6,height=5)
+ write.table(dat,file.path(target_dir,paste0(prefix,'_gini_values.tsv')),sep='\t',quote=FALSE,row.names=FALSE)
+ print(dat %>% group_by(group) %>% summarise(n=n(), median_gini=median(gini), .groups='drop'))
+}
+p <- plots[['2A']]
+p
 ```
 
 # Region-specificity
@@ -218,7 +253,6 @@ plot_region_DESeqRes <- function(obj, bg, fpkmMat, thres, title){
   return(p)
 }
 
-setwd('/Users/yzjiang/Desktop/brain_pgene/')
 p1 <- plot_region_DESeqRes(pgene_region_res, intersect(pgene_filtered_by_parent, pgene_combined_transcribed), pgene_fpkm_brainspan, 0.5, 'Pseudogene')
 p2 <- plot_region_DESeqRes(pgene_region_res_nofilter, pgene_combined_transcribed, pgene_fpkm_brainspan, 0.5, 'Pseudogene_nofilter')
 p3 <- plot_region_DESeqRes(pc_region_res, intersect(pc_filtered_by_parent, pc_combined_transcribed), pc_fpkm_brainspan, 2, 'Parent_gene')
@@ -247,8 +281,6 @@ parent_gini <-  regionSpecGini(pc_fpkm_brainspan, intersect(pc_filtered_by_paren
 
 ### Visualization
 ```{r}
-data <- data.frame(gini = c(pgene_gini, parent_gini, pc_gini), group = c(rep('Pseudogene', length(pgene_gini)), rep('Parent Gene', length(parent_gini)), rep('Protein-coding Gene', length(pc_gini))))
-p <- ggplot(data, aes(x = gini, fill = group, color = group)) + geom_density(alpha = 0.8) + scale_fill_brewer(palette = 'Reds') + scale_color_brewer(palette = 'Reds') + labs(x = 'Gini Coefficient', y = 'Density', title = 'Expression Inequality') +
-  xlim(c(0,1)) + theme_bw(base_size = 14) + theme(legend.title = element_blank())
-ggsave('brain_vs._non-brain/region_specificity/region_expression_inequality.pdf', p, width = 6, height = 5)
+p <- plots[['2C']]
+p
 ```

@@ -4,8 +4,6 @@ suppressPackageStartupMessages({
   library(dplyr)
 })
 
-root <- "/Users/yzjiang/Desktop/brain_pgene"
-setwd(root)
 
 out_dir <- "revision_text"
 dir.create(out_dir, showWarnings = FALSE, recursive = TRUE)
@@ -42,7 +40,12 @@ read_de <- function(path, gene_class, disease_short) {
       gene = clean_id(gene),
       gene_class = gene_class,
       disease_short = disease_short,
-      abs_log2FC = abs(log2FoldChange)
+      abs_log2FC = abs(log2FoldChange),
+      direction = case_when(
+        log2FoldChange > 0 ~ "upregulated",
+        log2FoldChange < 0 ~ "downregulated",
+        TRUE ~ NA_character_
+      )
     )
 }
 
@@ -70,7 +73,8 @@ de_all <- bind_rows(lapply(names(de_files), function(dis) {
 
 de_all <- de_all %>%
   mutate(
-    is_DEG = case_when(
+    is_figure5a = padj < 0.05 & abs_log2FC > 0,
+    is_final_DEG = case_when(
       gene_class == "pseudogene" ~ padj < 0.05,
       gene_class == "protein_coding" ~ padj < 0.05 & abs_log2FC > 0.2,
       TRUE ~ FALSE
@@ -84,18 +88,29 @@ effect_summary <- bind_rows(
     summarise(
       comparison_set = "all_tested",
       n = n(),
-      n_DEG = sum(is_DEG),
+      n_final_DEG = sum(is_final_DEG),
       median_abs_log2FC = median(abs_log2FC, na.rm = TRUE),
       mean_abs_log2FC = mean(abs_log2FC, na.rm = TRUE),
       .groups = "drop"
     ),
   de_all %>%
-    filter(is_DEG) %>%
+    filter(is_figure5a) %>%
     group_by(disease_short, gene_class) %>%
     summarise(
-      comparison_set = "DEG_only",
+      comparison_set = "Figure5A_FDR_significant_no_FC_cutoff",
       n = n(),
-      n_DEG = n(),
+      n_final_DEG = sum(is_final_DEG),
+      median_abs_log2FC = median(abs_log2FC, na.rm = TRUE),
+      mean_abs_log2FC = mean(abs_log2FC, na.rm = TRUE),
+      .groups = "drop"
+    ),
+  de_all %>%
+    filter(is_final_DEG) %>%
+    group_by(disease_short, gene_class) %>%
+    summarise(
+      comparison_set = "downstream_final_DEG",
+      n = n(),
+      n_final_DEG = n(),
       median_abs_log2FC = median(abs_log2FC, na.rm = TRUE),
       mean_abs_log2FC = mean(abs_log2FC, na.rm = TRUE),
       .groups = "drop"
@@ -104,7 +119,7 @@ effect_summary <- bind_rows(
 
 effect_wilcox <- bind_rows(lapply(c("ASD", "BD", "SCZ"), function(dis) {
   d_all <- de_all %>% filter(disease_short == dis)
-  d_deg <- d_all %>% filter(is_DEG)
+  d_figure5a <- d_all %>% filter(is_figure5a)
   bind_rows(
     data.frame(
       disease_short = dis,
@@ -113,8 +128,11 @@ effect_wilcox <- bind_rows(lapply(c("ASD", "BD", "SCZ"), function(dis) {
     ),
     data.frame(
       disease_short = dis,
-      comparison_set = "DEG_only",
-      p_value = wilcox.test(abs_log2FC ~ gene_class, data = d_deg)$p.value
+      comparison_set = "Figure5A_FDR_significant_no_FC_cutoff",
+      p_value = wilcox.test(
+        abs_log2FC ~ gene_class,
+        data = d_figure5a
+      )$p.value
     )
   )
 })) %>%
@@ -208,7 +226,14 @@ hmagma_candidate_rows <- bind_rows(lapply(c("ASD", "BD", "SCZ"), function(dis) {
 
 candidate_details <- hmagma_candidate_rows %>%
   left_join(de_all %>% filter(gene_class == "pseudogene") %>%
-              select(gene, disease_short, log2FoldChange, pvalue, padj, DEG_type = type),
+              select(
+                gene,
+                disease_short,
+                log2FoldChange,
+                pvalue,
+                padj,
+                DEG_type = direction
+              ),
             by = c("gene", "disease_short")) %>%
   left_join(pgene_anno, by = "gene")
 

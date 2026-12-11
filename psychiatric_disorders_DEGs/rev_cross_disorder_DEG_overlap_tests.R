@@ -1,7 +1,6 @@
 suppressPackageStartupMessages({
   library(dplyr)
 })
-setwd("/Users/yzjiang/Desktop/brain_pgene")
 
 OUT_DIR <- "DEG_across_disorders/DEG/Capstone/cross_disorder_overlap"
 dir.create(OUT_DIR, showWarnings = FALSE, recursive = TRUE)
@@ -11,14 +10,28 @@ read_de <- function(path) {
              stringsAsFactors = FALSE, quote = "", check.names = FALSE)
 }
 
-# Test parameters: same as plot_triple_venn() in triple_venn.R
+# Test parameters used for Figure 5B and the associated overlap tests.
 PADJ <- 0.05
 
 # ----- helper: split DE table into up/down DE gene sets -----
-split_dirsig <- function(df, padj = PADJ) {
-  df_sig <- df %>% filter(padj < !!padj)
-  list(up   = df_sig %>% filter(log2FoldChange > 0) %>% pull(gene) %>% unique(),
-       down = df_sig %>% filter(log2FoldChange < 0) %>% pull(gene) %>% unique())
+split_dirsig <- function(df, padj_threshold = PADJ, log2fc_threshold = 0) {
+  df_sig <- df %>%
+    filter(
+      !is.na(padj),
+      !is.na(log2FoldChange),
+      padj < .env$padj_threshold
+    )
+
+  list(
+    up = df_sig %>%
+      filter(log2FoldChange > .env$log2fc_threshold) %>%
+      pull(gene) %>%
+      unique(),
+    down = df_sig %>%
+      filter(log2FoldChange < -.env$log2fc_threshold) %>%
+      pull(gene) %>%
+      unique()
+  )
 }
 
 # ----- helper: 3-way overlap test by permutation -----
@@ -58,17 +71,24 @@ pair_fisher <- function(universe, X, Y) {
 }
 
 # ----- run for both gene types and collect tidy data frames -----
-run_for <- function(label, gene_type, asd_path, bd_path, scz_path) {
+run_for <- function(label, gene_type, asd_path, bd_path, scz_path,
+                    log2fc_threshold) {
   asd <- read_de(asd_path); bd <- read_de(bd_path); scz <- read_de(scz_path)
   universe <- Reduce(intersect, list(asd$gene, bd$gene, scz$gene))
 
-  asd_s <- split_dirsig(asd); bd_s <- split_dirsig(bd); scz_s <- split_dirsig(scz)
+  asd_s <- split_dirsig(asd, log2fc_threshold = log2fc_threshold)
+  bd_s <- split_dirsig(bd, log2fc_threshold = log2fc_threshold)
+  scz_s <- split_dirsig(scz, log2fc_threshold = log2fc_threshold)
 
   cat(sprintf("\n========== %s ==========\n", label))
   cat(sprintf("Universe (tested in all 3 disorders) = %d\n", length(universe)))
-  cat(sprintf("Significant up   (padj<%.2f): ASD=%d  BD=%d  SCZ=%d\n", PADJ,
+  cat(sprintf(
+    "DEG definition: padj < %.2f and |log2FC| > %.1f; direction = sign(log2FC)\n",
+    PADJ, log2fc_threshold
+  ))
+  cat(sprintf("Significant up:   ASD=%d  BD=%d  SCZ=%d\n",
               length(asd_s$up),  length(bd_s$up),  length(scz_s$up)))
-  cat(sprintf("Significant down (padj<%.2f): ASD=%d  BD=%d  SCZ=%d\n", PADJ,
+  cat(sprintf("Significant down: ASD=%d  BD=%d  SCZ=%d\n",
               length(asd_s$down), length(bd_s$down), length(scz_s$down)))
 
   # 3-way permutation
@@ -124,12 +144,14 @@ run_for <- function(label, gene_type, asd_path, bd_path, scz_path) {
 pgene_res <- run_for("PSEUDOGENES", "pseudogene",
                      "DEG_across_disorders/DEG/Capstone/pgene/raw/ASD_DE.txt",
                      "DEG_across_disorders/DEG/Capstone/pgene/raw/BD_DE.txt",
-                     "DEG_across_disorders/DEG/Capstone/pgene/raw/SCZ_DE.txt")
+                     "DEG_across_disorders/DEG/Capstone/pgene/raw/SCZ_DE.txt",
+                     log2fc_threshold = 0)
 
 pc_res <- run_for("PROTEIN-CODING GENES", "PCG",
                   "DEG_across_disorders/DEG/Capstone/pc/raw/ASD_DE.txt",
                   "DEG_across_disorders/DEG/Capstone/pc/raw/BD_DE.txt",
-                  "DEG_across_disorders/DEG/Capstone/pc/raw/SCZ_DE.txt")
+                  "DEG_across_disorders/DEG/Capstone/pc/raw/SCZ_DE.txt",
+                  log2fc_threshold = 0.2)
 
 # ----- write TSVs -----
 three_way_all <- bind_rows(pgene_res$three_way, pc_res$three_way)

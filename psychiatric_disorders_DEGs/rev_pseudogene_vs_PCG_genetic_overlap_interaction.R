@@ -4,8 +4,6 @@ suppressPackageStartupMessages({
   library(dplyr)
 })
 
-root <- "/Users/yzjiang/Desktop/brain_pgene"
-setwd(root)
 
 out_dir <- "DEG_across_disorders/genetic_overlap_interaction"
 dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
@@ -64,26 +62,35 @@ hmagma_interaction <- bind_rows(lapply(c("ASD", "BD", "SCZ"), function(dis) {
 })) %>%
   mutate(interaction_p_adj_bh = p.adjust(interaction_p_value, method = "BH"))
 
-# eGene overlap: the existing analysis is separated by DEG direction.
-eqtl_stats <- bind_rows(
-  read.delim("DEG_across_disorders/DEG/eQTL/deg_eqtl_fisher_stats_pseudogene.txt") %>%
-    mutate(gene_class = "pseudogene"),
-  read.delim("DEG_across_disorders/DEG/eQTL/deg_eqtl_fisher_stats_proteincoding.txt") %>%
-    mutate(gene_class = "protein_coding")
+# eGene overlap: use the revised Figure 5C contingency tables, in which
+# direction is assigned from the DESeq2 log2 fold change and PCG DEGs require
+# BH-adjusted P < 0.05 and |log2FC| > 0.2.
+eqtl_stats <- read.delim(
+  "DEG_across_disorders/Figure5_log2FC_direction/tables/Figure5C_eGene_fisher.tsv"
 ) %>%
   mutate(
-    disease_short = recode(disease,
-                           "Autism Spectrum Disorder" = "ASD",
-                           "Bipolar Disorder" = "BD",
-                           "Schizophrenia" = "SCZ")
+    gene_class = recode(
+      gene_class,
+      "Pseudogene" = "pseudogene",
+      "Protein-coding gene" = "protein_coding"
+    ),
+    type = tolower(direction)
   )
 
 egene_interaction <- bind_rows(lapply(c("ASD", "BD", "SCZ"), function(dis) {
   bind_rows(lapply(c("upregulated", "downregulated"), function(direction) {
     pg <- eqtl_stats %>%
-      filter(disease_short == dis, type == direction, gene_class == "pseudogene")
+      filter(
+        disease_short == dis,
+        type == .env$direction,
+        gene_class == "pseudogene"
+      )
     pc <- eqtl_stats %>%
-      filter(disease_short == dis, type == direction, gene_class == "protein_coding")
+      filter(
+        disease_short == dis,
+        type == .env$direction,
+        gene_class == "protein_coding"
+      )
     interaction_from_table(pg, pc, analysis = "eGene", subtype = direction)
   }))
 })) %>%

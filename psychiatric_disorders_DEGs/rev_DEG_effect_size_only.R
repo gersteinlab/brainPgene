@@ -4,8 +4,6 @@ suppressPackageStartupMessages({
   library(dplyr)
 })
 
-root <- "/Users/yzjiang/Desktop/brain_pgene"
-setwd(root)
 
 out_dir <- "DEG_across_disorders/effect_size_all_tested"
 dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
@@ -28,12 +26,14 @@ de_all <- bind_rows(
   read_de("DEG_across_disorders/DEG/Capstone/pc/raw/SCZ_DE.txt", "protein_coding", "SCZ")
 )
 
-# Match the manuscript DEG definitions:
+# Figure 5A uses BH-adjusted P < 0.05 for both classes without an effect-size
+# cutoff. Downstream formal DEG analyses retain the class-specific definitions:
 # pseudogenes: BH-adjusted P < 0.05
-# protein-coding genes: BH-adjusted P < 0.05 and |log2FC| > 0.2
+# protein-coding genes: BH-adjusted P < 0.05 and |log2FC| > 0.2.
 de_all <- de_all %>%
   mutate(
-    is_DEG = case_when(
+    is_figure5a = padj < 0.05 & abs_log2FC > 0,
+    is_final_DEG = case_when(
       gene_class == "pseudogene" ~ padj < 0.05,
       gene_class == "protein_coding" ~ padj < 0.05 & abs_log2FC > 0.2,
       TRUE ~ FALSE
@@ -45,7 +45,7 @@ effect_summary <- de_all %>%
   summarise(
     comparison_set = "all_tested_after_expression_filter",
     n_tested = n(),
-    n_DEG = sum(is_DEG),
+    n_final_DEG = sum(is_final_DEG),
     median_abs_log2FC = median(abs_log2FC, na.rm = TRUE),
     mean_abs_log2FC = mean(abs_log2FC, na.rm = TRUE),
     .groups = "drop"
@@ -64,12 +64,12 @@ effect_wilcox <- bind_rows(lapply(c("ASD", "BD", "SCZ"), function(dis) {
   mutate(p_adj_bh = p.adjust(p_value, method = "BH"))
 
 deg_effect_summary <- de_all %>%
-  filter(is_DEG) %>%
+  filter(is_figure5a) %>%
   group_by(disease_short, gene_class) %>%
   summarise(
-    comparison_set = "DEG_only",
+    comparison_set = "Figure5A_FDR_significant_no_FC_cutoff",
     n_tested = n(),
-    n_DEG = n(),
+    n_figure5a = n(),
     median_abs_log2FC = median(abs_log2FC, na.rm = TRUE),
     mean_abs_log2FC = mean(abs_log2FC, na.rm = TRUE),
     .groups = "drop"
@@ -89,5 +89,5 @@ cat("\nAll tested genes after expression filter:\n")
 print(effect_summary)
 cat("\nWilcoxon tests comparing pseudogenes and protein-coding genes across all tested genes:\n")
 print(effect_wilcox)
-cat("\nDEG-only summary, matching Figure 5A context:\n")
+cat("\nFigure 5A summary (BH-adjusted P < 0.05; no effect-size cutoff):\n")
 print(deg_effect_summary)
